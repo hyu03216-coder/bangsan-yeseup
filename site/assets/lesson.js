@@ -47,8 +47,8 @@
   function blanks(t) { return t.replace(/\[\[(\w+)\]\]/g, function (_, k) { return '<span class="bk" data-b="' + k + '"></span>'; }); }
 
   /* ── 줄(단계) ── */
-  function kindOf(it) { return it.f != null ? "f" : it.ex != null ? "ex" : it.note != null ? "note" : "p"; }
-  function textOf(it) { return it[kindOf(it)]; }
+  function kindOf(it) { return it.g != null ? "g" : it.f != null ? "f" : it.ex != null ? "ex" : it.note != null ? "note" : "p"; }
+  function textOf(it) { return kindOf(it) === "g" ? "" : it[kindOf(it)]; }
   function seqOf(i) { return L.cards[i].seq || []; }
   function total(i) { return seqOf(i).length; }
   function rev(i) { return TEACHER ? total(i) : Math.min(total(i), Math.max(1, st.rev[i] || 1)); }
@@ -58,15 +58,27 @@
   function cardDone(i) { return rev(i) >= total(i) && seqOf(i).every(function (_, k) { return stepOk(i, k); }); }
 
   /* ── 장(슬라이드) 목록 ── */
+  /* 카드 구역: part "pre"(예습, 기본) · "class"(수업) · "challenge"(더 도전) */
+  var PARTS = { pre: "예습", "class": "수업", challenge: "더 도전" };
+  function partOf(c) { return c.part === "class" || c.part === "challenge" ? c.part : "pre"; }
   var SL = [{ id: "intro", chip: "시작", name: "시작하기" }];
-  L.cards.forEach(function (c, i) { SL.push({ id: "c" + i, chip: String(i + 1), name: (i + 1) + ". " + c.title, card: i }); });
+  function pushPart(p) {
+    var n = 0;
+    L.cards.forEach(function (c, i) {
+      if (partOf(c) !== p) return; n++;
+      SL.push({ id: "c" + i, chip: String(n), name: (p === "pre" ? n + ". " : PARTS[p] + " " + n + ". ") + c.title, card: i, part: p, num: n });
+    });
+  }
+  pushPart("pre"); pushPart("class");
+  if (!TEACHER) { SL.push({ id: "send", chip: "질문", name: "내 질문 내기" }); SL.push({ id: "board", chip: "조 보기", name: "조별 질문 보기" }); }
+  pushPart("challenge");
   if (TEACHER) SL.push({ id: "expect", chip: "예상", name: "예상 학생 질문" });
-  else { SL.push({ id: "send", chip: "질문", name: "내 질문 내기" }); SL.push({ id: "board", chip: "조 보기", name: "조별 질문 보기" }); }
   function idx(id) { for (var i = 0; i < SL.length; i++) if (SL[i].id === id) return i; return 0; }
 
   /* ── 화면 그리기 ── */
   function stepHTML(i, k) {
     var it = seqOf(i)[k], kd = kindOf(it);
+    if (kd === "g") return '<div class="st gline" data-s="' + k + '"><div class="ifig">' + it.g + "</div>" + (it.cap ? '<div class="cap">' + it.cap + "</div>" : "") + "</div>";
     return '<p class="st' + (kd === "note" ? " note" : "") + '" data-s="' + k + '">' + blanks(glue(textOf(it))) +
       (it.q && !TEACHER ? '<button type="button" class="lq" data-k="' + i + "-" + k + '" aria-label="이 줄이 헷갈려요" title="이 줄이 헷갈려요">?</button>' : "") + "</p>";
   }
@@ -74,29 +86,40 @@
   h.push('<header class="top"><a class="back" href="../index.html">← 목록</a>');
   h.push('<div class="ttl"><span class="meta">' + esc(C.COURSE || "") + " · " + esc(L.unit || "") + "</span><h1>" + esc(L.id) + ". " + esc(L.title) +
     (TEACHER ? '<span class="tbadge">교사용 · 정답</span>' : "") + "</h1></div>");
+  var lastPart = null;
   h.push('<nav class="steps" id="steps">' + SL.map(function (s, i) {
-    return '<button data-i="' + i + '" class="' + (s.card != null ? "num" : "word") + '" title="' + esc(s.name.replace(/\$/g, "")) + '">' + s.chip + "</button>";
+    var sep = "";
+    if (s.part && s.part !== lastPart) { sep = '<span class="sec sec-' + s.part + '">' + PARTS[s.part] + "</span>"; }
+    if (s.part || s.id === "send") lastPart = s.part || "q";
+    return sep + '<button data-i="' + i + '" class="' + (s.card != null ? "num p-" + s.part : "word") + '" title="' + esc(s.name.replace(/\$/g, "")) + '">' + s.chip + "</button>";
   }).join("") + "</nav></header>");
   h.push('<main class="stage" id="stage"><div class="track" id="track">');
 
   SL.forEach(function (s) {
     h.push('<section class="slide' + (s.card != null ? " cslide" : "") + '" data-id="' + s.id + '"><div class="inner">');
     if (s.id === "intro") {
-      h.push('<div class="intro"><div class="meta">' + esc(C.COURSE || "") + " · " + esc(L.unit || "") + " · 예습 약 " + (L.minutes || 7) + "분</div>");
+      var hasClass = L.cards.some(function (c) { return partOf(c) === "class"; });
+      h.push('<div class="intro"><div class="meta">' + esc(C.COURSE || "") + " · " + esc(L.unit || "") + " · 예습 약 " + (L.minutes || 7) + "분" + (hasClass ? " · 수업 · 질문" : "") + "</div>");
       h.push("<h2>" + esc(L.id) + ". " + esc(L.title) + "</h2>");
       if (TEACHER) h.push('<p class="lead">교사용 미리보기입니다. 모든 줄과 빈칸 정답(빨강)이 펼쳐져 있고, 카드마다 지도 메모, 마지막 장에 예상 학생 질문이 있습니다.</p>');
       else {
-        h.push('<ol class="howto"><li><b>한 줄씩 읽기</b><span>「다음 줄」을 누를 때마다<br>한 줄씩 나와. 천천히 읽어 봐.</span></li>');
-        h.push("<li><b>빈칸 확인하기</b><span>「답 보기」는 눌러서 확인,<br>숫자 칸은 직접 써 봐.</span></li>");
-        h.push("<li><b>헷갈린 줄에 ?</b><span>줄 끝의 ?를 누르면 질문 재료가 돼.<br>내 질문을 내고, 조에서 하나를 골라.</span></li></ol>");
+        if (hasClass) {
+          h.push('<ol class="howto"><li><b>예습 (집에서)</b><span>「다음 줄」로 한 줄씩 읽고,<br>빈칸을 확인해 봐.</span></li>');
+          h.push("<li><b>수업 (수업 시간)</b><span>공책에 풀고,<br>답을 넣어 바로 확인해.</span></li>");
+          h.push("<li><b>질문 (수업 끝)</b><span>헷갈린 줄의 ?를 모아 내 질문을 내고,<br>조에서 하나를 골라.</span></li></ol>");
+        } else {
+          h.push('<ol class="howto"><li><b>한 줄씩 읽기</b><span>「다음 줄」을 누를 때마다<br>한 줄씩 나와. 천천히 읽어 봐.</span></li>');
+          h.push("<li><b>빈칸 확인하기</b><span>「답 보기」는 눌러서 확인,<br>숫자 칸은 직접 써 봐.</span></li>");
+          h.push("<li><b>헷갈린 줄에 ?</b><span>줄 끝의 ?를 누르면 질문 재료가 돼.<br>내 질문을 내고, 조에서 하나를 골라.</span></li></ol>");
+        }
       }
       h.push('<button class="btn pri big" data-go="1">시작하기 →</button>');
       if (!TEACHER) h.push('<div><button type="button" class="reset all" id="resetAll">↺ 이 차시 처음부터 다시</button></div>');
       h.push('<p class="tip">「다음 줄」 단추, 카드 빈 곳 누르기, 키보드 →, 손가락으로 밀기 모두 돼.</p></div>');
     } else if (s.card != null) {
       var c = L.cards[s.card], i = s.card, seq = seqOf(i);
-      h.push('<section class="card' + (c.figure ? " has-fig" : "") + '" data-i="' + i + '"><div class="card-head"><span class="pill' + (c.today ? " today" : "") + '">' + esc(c.tag) + "</span>");
-      h.push("<h2>" + (i + 1) + ". " + c.title + '</h2><span class="check">✓ 완료</span>' +
+      h.push('<section class="card part-' + s.part + (c.figure ? " has-fig" : "") + '" data-i="' + i + '"><div class="card-head"><span class="pill' + (c.today ? " today" : "") + (s.part !== "pre" ? " p-" + s.part : "") + '">' + esc(c.tag || (PARTS[s.part] + " " + s.num)) + "</span>");
+      h.push("<h2>" + (s.part === "pre" ? s.num + ". " : "") + c.title + '</h2><span class="check">✓ 완료</span>' +
         (TEACHER ? "" : '<button type="button" class="reset" data-reset="' + i + '" title="이 카드를 첫 줄부터 다시">↺ 다시</button>') + '</div><div class="cbody"><div class="ctext">');
       var j = 0;
       while (j < seq.length) {
@@ -167,6 +190,14 @@
     if (TEACHER) lvl = 99;
     $$(".grp", card).forEach(function (g) { g.classList.toggle("hide", !$$(".st", g).some(function (e) { return !e.classList.contains("hide"); })); });
     $$(".fig g[data-l]", card).forEach(function (g) { g.classList.toggle("off", +g.getAttribute("data-l") > lvl); });
+    // 문장 사이 그림: 그림 다음 줄부터 다음 그림 전까지, 열린 줄의 fig 최댓값까지 층을 보인다
+    var sq = seqOf(i);
+    $$(".st.gline", card).forEach(function (gl) {
+      var k = +gl.dataset.s, lv = sq[k].fig || 0;
+      for (var j = k + 1; j < sq.length && kindOf(sq[j]) !== "g"; j++) if (j < r && sq[j].fig != null) lv = Math.max(lv, sq[j].fig);
+      if (TEACHER) lv = 99;
+      $$("g[data-l]", gl).forEach(function (g) { g.classList.toggle("off", +g.getAttribute("data-l") > lv); });
+    });
     var more = $(".more", card); if (more) more.classList.toggle("hide", r >= n);
     card.classList.toggle("done", !TEACHER && cardDone(i));
   }
@@ -180,7 +211,7 @@
     var r = rev(i), it = seqOf(i)[r - 1], k = it && blanksIn(it).filter(function (x) { return !resolved(x); })[0];
     var el = k && $('.bk[data-b="' + k + '"]');
     if (el) { el.classList.remove("wiggle"); void el.offsetWidth; el.classList.add("wiggle"); var inp = $("input", el); if (inp) inp.focus(); }
-    toast(BL[k] && BL[k].type === "num" ? "숫자를 먼저 써서 확인해 봐" : "「답 보기」를 먼저 눌러 봐");
+    toast(BL[k] && BL[k].type === "num" ? "숫자를 먼저 써서 확인해 봐" : BL[k] && BL[k].type === "pick" ? "골라서 「확인」을 눌러 봐" : "「답 보기」를 먼저 눌러 봐");
   }
   function advance() {
     var s = SL[cur];
@@ -298,6 +329,35 @@
       math(el);
       if (!TEACHER) $(".rvb", el).onclick = function () {
         var c2 = st.blanks[k] || {}; c2.open = !c2.open; c2.s = "seen"; st.blanks[k] = c2; save(); paintBlank(k); afterBlank(k);
+      };
+      return;
+    }
+    if (b.type === "pick") {
+      var done = TEACHER || s.s === "ok" || s.s === "shown", chosen = s.c || [];
+      el.className = "bk pick" + (TEACHER ? " teacher" : done ? " " + s.s : "");
+      el.innerHTML = '<span class="opts">' + b.options.map(function (o, j) {
+        var isAns = b.answer.indexOf(j) >= 0, on = done ? isAns : chosen.indexOf(j) >= 0;
+        return '<button type="button" class="opt' + (on ? " on" : "") + '" data-j="' + j + '"' + (done ? " disabled" : "") + ">" + o + "</button>";
+      }).join("") + "</span>" + (done ? (s.s === "ok" && !TEACHER ? '<span class="fb good">정답!</span>' : "") :
+        '<button type="button" class="chk pchk">확인</button><span class="fb"></span>');
+      math(el);
+      if (done) return;
+      $$(".opt", el).forEach(function (o) {
+        o.onclick = function () {
+          var c2 = st.blanks[k] || { t: 0 }, cs = c2.c || [], j = +o.dataset.j, at = cs.indexOf(j);
+          if (at >= 0) cs.splice(at, 1); else cs.push(j);
+          c2.c = cs; st.blanks[k] = c2; save(); o.classList.toggle("on", at < 0);
+        };
+      });
+      $(".pchk", el).onclick = function () {
+        var c2 = st.blanks[k] || { t: 0 }, cs = (c2.c || []).slice().sort(), an = b.answer.slice().sort(), fb = $(".fb", el);
+        if (!cs.length) { fb.className = "fb bad"; fb.textContent = "먼저 골라 봐."; return; }
+        if (cs.length === an.length && cs.every(function (v, j) { return v === an[j]; })) { st.blanks[k] = { s: "ok", t: c2.t || 0, c: cs }; save(); paintBlank(k); afterBlank(k); return; }
+        c2.t = (c2.t || 0) + 1; st.blanks[k] = c2; save();
+        fb.className = "fb bad";
+        fb.innerHTML = "다시 생각해 보세요." + (b.hint ? '<span class="hint">힌트: ' + b.hint + "</span>" : "") + (c2.t >= 2 ? '<button type="button" class="giveup">답 보기</button>' : "");
+        math(fb);
+        var g = $(".giveup", fb); if (g) g.onclick = function () { st.blanks[k] = { s: "shown", t: c2.t }; save(); paintBlank(k); afterBlank(k); pulseQ(b.card, b.step); };
       };
       return;
     }

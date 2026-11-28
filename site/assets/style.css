@@ -294,3 +294,44 @@ details.ex summary{font-weight:700;color:#7a6213}
 .card.done .card-head .reset{margin-left:8px}
 .reset.all{margin-top:14px;padding:6px 16px;font-size:.82rem}
 .reset.arm{border-color:var(--red);color:var(--red);background:#fdeceb}
+
+/* ── 예습 · 수업 · 더 도전 구역 (한 웹앱으로) ── */
+.steps .sec{align-self:center;font-size:.62rem;font-weight:700;color:#aeb9cc;margin:0 1px 0 6px;letter-spacing:.02em}
+.steps .sec:first-child{margin-left:0}
+.steps .sec-class{color:#ffd76a}
+.steps .sec-challenge{color:#d6b8f2}
+.steps button.p-class:not(.done):not(.cur){border-color:rgba(255,215,106,.55)}
+.steps button.p-challenge:not(.done):not(.cur){border-color:rgba(214,184,242,.6)}
+.pill.p-class{background:var(--navy)}
+.pill.p-challenge{background:var(--purple)}
+.card.part-class{border-color:#9fb0c8}
+.card.part-challenge{border-color:#c9b3df;background:#fcfaff}
+@media (max-width:1100px){.steps button{min-width:1.9rem;height:1.9rem;padding:0 .45rem}}
+
+/* ── 문장 사이 그림 ── */
+.card:not(.has-fig) .ctext{max-width:880px;margin:0 auto}
+.st.gline{margin:.5rem -8px;padding:4px 8px}
+.st.gline .ifig{background:#fff;border:1px solid #e3e7ee;border-radius:12px;padding:6px;display:flex;justify-content:center}
+.st.gline .ifig svg{display:block;width:100%;max-width:460px;height:auto;max-height:24vh}
+/* 가로 화면: 그림은 그 자리에서 오른쪽에 붙고, 다음 줄들이 왼쪽으로 흐른다 */
+@media (min-width:900px) and (orientation:landscape){
+  .card:not(.has-fig) .ctext{max-width:none}
+  .st.gline{float:right;clear:right;width:44%;margin:.3rem -8px .4rem 18px}
+  .st.gline .ifig svg{max-height:34vh}
+  .card:not(.has-fig) .ctext .grp{display:flow-root}
+  .card:not(.has-fig) .ctext::after{content:"";display:block;clear:both}
+}
+.st.gline .cap{font-size:.78rem;color:var(--sub);text-align:center;margin-top:3px}
+.card .st.gline.cur{background:#fff6d6}
+@media (orientation:portrait) and (min-width:700px){.st.gline .ifig svg{max-height:24vh}}
+
+/* ── 고르기 빈칸 (여러 개 골라 확인) ── */
+.bk.pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 2px}
+.bk.pick .opts{display:flex;flex-wrap:wrap;gap:6px}
+.bk.pick .opt{min-width:3.6rem;height:2.4rem;padding:0 .8rem;border:2px solid var(--gray-line);border-radius:10px;background:#fff;font-weight:700}
+.bk.pick .opt.on{border-color:var(--navy);background:#e9eef6}
+.bk.pick .pchk{height:2.4rem;border-radius:10px;border:1.5px solid var(--navy);background:var(--navy);color:#fff;font-weight:700;padding:0 .9rem;font-size:.85rem}
+.bk.pick.ok .opt.on{border-color:var(--ok);background:#eaf7ef;color:var(--ok)}
+.bk.pick.shown .opt.on{border-color:var(--orange);background:#fff3ec;color:#b4521f}
+.bk.pick.teacher .opt.on{border-color:var(--t-red);color:var(--t-red);background:#fff}
+.bk.pick .opt:disabled{cursor:default;opacity:1}
