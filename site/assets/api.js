@@ -77,16 +77,48 @@ window.Api = (function () {
   };
 
   /* ── Apps Script 연결 ── */
-  function get(params) {
+  /* 2026-11-29 점검: 수업 중 여러 명이 한꺼번에 내면 가끔 실패하던 문제
+     - 원인 ① 서버가 잠금(lock)을 15초 기다리다 포기 → {ok:false, error:"Lock timeout…"}
+     - 원인 ② 동시에 요청이 몰리면 구글이 JSON 대신 오류 화면(HTML)을 돌려줌 → r.json()에서 실패
+     - 원인 ③ 학교 와이파이 순간 끊김 → "Failed to fetch"
+     → 응답을 글자로 받아 JSON인지 확인하고, 일시적 실패는 잠깐 쉬었다가 최대 4번까지 다시 보낸다.
+       (질문 내기는 같은 기기의 이전 질문을 '바뀜'으로 처리하므로 다시 보내도 질문이 겹치지 않는다) */
+  function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+  function once(u, opt, ms) {
+    var ctl = window.AbortController ? new AbortController() : null, t = null;
+    if (ctl) { opt.signal = ctl.signal; t = setTimeout(function () { ctl.abort(); }, ms); }
+    return fetch(u, opt).then(function (r) { return r.text(); }).then(function (s) {
+      clearTimeout(t);
+      try { return JSON.parse(s); }
+      catch (e) { var er = new Error("서버가 잠깐 바빠요"); er.retry = true; throw er; }
+    }, function (e) {
+      clearTimeout(t);
+      var er = new Error(e && e.name === "AbortError" ? "응답이 늦어요" : "인터넷 연결이 잠깐 끊겼어요"); er.retry = true; throw er;
+    });
+  }
+  var BUSY = /lock|잠금|timeout|시간 초과|too many|simultaneous|Service|과부하|일시|try again/i;
+  function call(u, mk, tries) {
+    var n = 0;
+    function attempt() {
+      n++;
+      return once(u, mk(), n === 1 ? 20000 : 30000).then(function (r) {
+        if (r && r.ok === false && BUSY.test(r.error || "") && n < tries) return wait(800 * n + Math.random() * 1200).then(attempt);
+        return r;
+      }, function (e) {
+        if (e.retry && n < tries) return wait(800 * n + Math.random() * 1200).then(attempt);
+        throw e;
+      });
+    }
+    return attempt();
+  }
+  function get(params, tries) {
     var u = URL_ + "?" + new URLSearchParams(params).toString();
-    return fetch(u, { redirect: "follow" }).then(function (r) { return r.json(); });
+    return call(u, function () { return { redirect: "follow" }; }, tries || 2);
   }
   function post(body) {
-    return fetch(URL_, {
-      method: "POST", redirect: "follow",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(body)
-    }).then(function (r) { return r.json(); });
+    return call(URL_, function () {
+      return { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
+    }, 4);
   }
 
   return {

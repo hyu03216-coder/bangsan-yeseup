@@ -105,7 +105,8 @@
       else {
         if (hasClass) {
           h.push('<ol class="howto"><li><b>예습 (집에서)</b><span>「다음 줄」로 한 줄씩 읽고,<br>빈칸을 확인해 봐.</span></li>');
-          h.push("<li><b>수업 (수업 시간)</b><span>공책에 풀고,<br>답을 넣어 바로 확인해.</span></li>");
+          var typed = L.cards.some(function (c) { return Object.keys(c.blanks || {}).some(function (k) { return c.blanks[k].type === "num"; }); });
+        h.push("<li><b>수업 (수업 시간)</b><span>공책에 풀고,<br>" + (typed ? "답을 넣어" : "답을 골라") + " 바로 확인해.</span></li>");
           h.push("<li><b>질문 (수업 끝)</b><span>헷갈린 줄의 ?를 모아 내 질문을 내고,<br>조에서 하나를 골라.</span></li></ol>");
         } else {
           h.push('<ol class="howto"><li><b>한 줄씩 읽기</b><span>「다음 줄」을 누를 때마다<br>한 줄씩 나와. 천천히 읽어 봐.</span></li>');
@@ -211,7 +212,7 @@
     var r = rev(i), it = seqOf(i)[r - 1], k = it && blanksIn(it).filter(function (x) { return !resolved(x); })[0];
     var el = k && $('.bk[data-b="' + k + '"]');
     if (el) { el.classList.remove("wiggle"); void el.offsetWidth; el.classList.add("wiggle"); var inp = $("input", el); if (inp) inp.focus(); }
-    toast(BL[k] && BL[k].type === "num" ? "숫자를 먼저 써서 확인해 봐" : BL[k] && BL[k].type === "pick" ? "골라서 「확인」을 눌러 봐" : "「답 보기」를 먼저 눌러 봐");
+    toast(BL[k] && BL[k].type === "num" ? "숫자를 먼저 써서 확인해 봐" : BL[k] && BL[k].type === "pick" ? "골라서 「확인」을 눌러 봐" : BL[k] && BL[k].type === "choice" ? "답을 먼저 골라 봐" : "「답 보기」를 먼저 눌러 봐");
   }
   function advance() {
     var s = SL[cur];
@@ -330,6 +331,36 @@
       if (!TEACHER) $(".rvb", el).onclick = function () {
         var c2 = st.blanks[k] || {}; c2.open = !c2.open; c2.s = "seen"; st.blanks[k] = c2; save(); paintBlank(k); afterBlank(k);
       };
+      return;
+    }
+    if (b.type === "choice") {
+      /* choice: 하나 고르기 — 누르는 순간 바로 확인 (직접 입력 없이 클릭만). 틀린 보기는 지워지고, 두 번 틀리면 '답 보기' */
+      var dn = TEACHER || s.s === "ok" || s.s === "shown", wr = s.w || [];
+      el.className = "bk pick choice" + (TEACHER ? " teacher" : dn ? " " + s.s : "");
+      el.innerHTML = '<span class="opts">' + b.options.map(function (o, j) {
+        var isAns = j === b.answer, x = !dn && wr.indexOf(j) >= 0;
+        return '<button type="button" class="opt' + (dn && isAns ? " on" : "") + (x ? " x" : "") + '" data-j="' + j + '"' + (dn || x ? " disabled" : "") + ">" + o + "</button>";
+      }).join("") + "</span>" + (dn ? (s.s === "ok" && !TEACHER ? '<span class="fb good">정답!</span>' : "") : '<span class="fb"></span>');
+      math(el);
+      if (dn) return;
+      function wrongFb() {
+        var c2 = st.blanks[k] || {}, fb = $(".fb", el);
+        if (!c2.t) return;
+        fb.className = "fb bad";
+        fb.innerHTML = "다시 생각해 보세요." + (b.hint ? '<span class="hint">힌트: ' + b.hint + "</span>" : "") + (c2.t >= 2 ? '<button type="button" class="giveup">답 보기</button>' : "");
+        math(fb);
+        var g = $(".giveup", fb); if (g) g.onclick = function () { st.blanks[k] = { s: "shown", t: c2.t }; save(); paintBlank(k); afterBlank(k); pulseQ(b.card, b.step); };
+      }
+      $$(".opt", el).forEach(function (o) {
+        o.onclick = function () {
+          var j = +o.dataset.j, c2 = st.blanks[k] || { t: 0, w: [] };
+          if (j === b.answer) { st.blanks[k] = { s: "ok", t: c2.t || 0 }; save(); paintBlank(k); afterBlank(k); return; }
+          c2.w = (c2.w || []).concat([j]); c2.t = (c2.t || 0) + 1; st.blanks[k] = c2; save();
+          o.classList.add("x"); o.disabled = true; o.classList.remove("shake"); void o.offsetWidth; o.classList.add("shake");
+          wrongFb();
+        };
+      });
+      wrongFb();
       return;
     }
     if (b.type === "pick") {
@@ -489,21 +520,25 @@
     var t = document.createElement("textarea"); t.value = s; document.body.appendChild(t); t.select();
     try { document.execCommand("copy"); } catch (e) {} document.body.removeChild(t); return Promise.resolve();
   }
+  var sending = false;
   $("#submit").onclick = function () {
+    if (sending) return;
     var q = draft.value.trim(), res = $("#result");
     if (!st.group) { toast("우리 조를 먼저 골라 줘"); return; }
     if (!q) { toast("질문을 먼저 써 줘"); return; }
     if (/___/.test(q)) { toast("___ 자리를 내 말로 채워 줘"); return; }
-    var btn = this; btn.disabled = true; btn.textContent = "보내는 중…";
+    var btn = $("#submit"); btn.disabled = true; btn.textContent = "보내는 중…"; res.innerHTML = ""; sending = true;
     Api.submitOne(L.id, st.group, device(), q).then(function (r) {
       if (!r.ok) throw new Error(r.error || "저장 실패");
       st.submitted = true; st.mytext = q; st.myid = r.id; st.draft = ""; draft.value = ""; save(); paintSteps(); paintSent();
       $$(".frames button").forEach(function (x) { x.classList.remove("sel"); });
       toast("질문을 냈어!", "조별 질문 보기", function () { go(idx("board")); });
     }).catch(function (e) {
-      res.innerHTML = '<div class="err-box">보내지 못했어 (' + esc(e.message || e) + '). 아래 단추로 복사해서 선생님께 보내 줘.<div class="btns" style="margin-top:8px"><button class="btn sec" id="cp">질문 복사하기</button></div></div>';
+      res.innerHTML = '<div class="err-box">보내지 못했어 (' + esc(e.message || e) + '). 친구들 질문이 한꺼번에 몰렸을 수 있어. 질문은 그대로 있으니 「다시 보내기」를 눌러 봐.' +
+        '<div class="btns" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="again">다시 보내기</button><button class="btn sec" id="cp">질문 복사하기</button></div></div>';
+      $("#again").onclick = function () { $("#submit").click(); };
       $("#cp").onclick = function () { copyText(L.id + " " + st.group + "조 질문: " + q).then(function () { toast("복사했어"); }); };
-    }).then(function () { btn.disabled = false; btn.textContent = "내 질문 내기"; });
+    }).then(function () { sending = false; btn.disabled = false; btn.textContent = "내 질문 내기"; });
   };
 
   /* ── 조별 질문 보기: 교사 화면처럼 조별로 모아 보고, 우리 조 대표 질문 하나 고르기 ── */
@@ -551,7 +586,8 @@
   $("#bref").onclick = function () { loadBoard(); };
   onSlide = function (id) {
     clearInterval(btimer);
-    if (id === "board") { loadBoard(); btimer = setInterval(function () { if (!document.hidden) loadBoard(true); }, 12000); }
+    // 여러 대가 같은 순간에 몰리지 않게 15~20초 사이로 흩어서 새로고침
+    if (id === "board") { loadBoard(); btimer = setInterval(function () { if (!document.hidden && !sending) loadBoard(true); }, 15000 + Math.floor(Math.random() * 5000)); }
   };
   go(st.slide || 0);
 })();

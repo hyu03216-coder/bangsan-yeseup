@@ -11,6 +11,11 @@
  *       - 액세스 권한이 있는 사용자: 모든 사용자
  *     → 배포 후 나오는 '웹 앱 URL'(…/exec)을 사이트 config.js의 API_URL에 넣는다.
  *  ※ 2026-11-23: 개인 질문(submitOne) · 조별 질문 보기(board) · 조 대표 고르기(pick) 추가, '기기'·'조대표' 열 추가.
+ *  ※ 2026-11-29: 수업 중 질문이 가끔 '보내지 못했어'로 실패하던 문제 수정
+ *     - 개인 질문(submitOne)은 잠금 없이 appendRow로 한 줄 추가(동시에 여러 명이 내도 줄을 서지 않음).
+ *       같은 기기의 이전 질문은 읽을 때 '바뀜'으로 본다(시트에 직접 쓰지 않음).
+ *     - 조별 질문 보기(board)는 5초 동안 캐시해 시트 읽기를 줄임.
+ *     - 잠금을 쓰는 요청은 30초까지 기다리고, 끝나기 전에 SpreadsheetApp.flush().
  *  ※ 이 파일을 고친 뒤에는 [배포] → [배포 관리] → 연필 → 버전 '새 버전'으로 다시 배포해야 반영된다.
  */
 
@@ -46,18 +51,38 @@ function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 function isTeacher_(k) { var t = PropertiesService.getScriptProperties().getProperty("TEACHER_KEY"); return !!t && String(k || "") === t; }
 function tags_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("TAGS") || "null"); } catch (e) { return null; } }
 function safe_(s) { s = String(s == null ? "" : s).replace(/\s+$/g, ""); return /^[=+\-@]/.test(s) ? "'" + s : s; } // 시트 수식 방지
-function unsafe_(s) { s = String(s == null ? "" : s); return s; }
+function unsafe_(s) { s = String(s == null ? "" : s); return /^'[=+\-@]/.test(s) ? s.slice(1) : s; } // safe_가 붙인 ' 떼기
 function rows_() {
   var sh = sheet_(), n = sh.getLastRow();
   if (n < 2) return [];
   var v = sh.getRange(2, 1, n - 1, HEAD.length).getValues();
-  return v.map(function (r, i) {
+  var list = v.map(function (r, i) {
     return { row: i + 2, id: String(r[0]), time: r[1] instanceof Date ? r[1].toISOString() : String(r[1]),
       lesson: String(r[2]), cls: String(r[3]), group: Number(r[4]), order: Number(r[5]), text: unsafe_(r[6]),
       status: String(r[7] || "active"), tag: String(r[8] || ""), star: r[9] === true || String(r[9]).toUpperCase() === "TRUE",
       cluster: String(r[10] || ""), device: String(r[11] || ""),
       pick: r[12] === true || String(r[12]).toUpperCase() === "TRUE" };
   });
+  // 같은 차시·같은 기기의 개인 질문은 마지막 것만 살아 있다(그 앞은 '바뀜'으로 본다)
+  var seen = {};
+  for (var i = list.length - 1; i >= 0; i--) {
+    var r = list[i];
+    if (!r.device || r.status !== "active") continue;
+    var k = r.lesson + "|" + r.device;
+    if (seen[k]) r.status = "replaced"; else seen[k] = true;
+  }
+  return list;
+}
+function bust_(lesson) { try { CacheService.getScriptCache().remove("board_" + lesson); } catch (e) {} }
+function boardRows_(lesson) {
+  var cache = CacheService.getScriptCache(), key = "board_" + lesson, hit = null;
+  try { hit = cache.get(key); } catch (e) {}
+  if (hit) return JSON.parse(hit);
+  var bs = rows_().filter(function (r) { return r.lesson === lesson && r.status === "active"; })
+    .sort(function (a, b) { return a.group - b.group || (a.time < b.time ? -1 : 1); })
+    .map(function (r) { return { id: r.id, group: r.group, text: r.text, pick: r.pick, time: r.time, device: r.device }; });
+  try { cache.put(key, JSON.stringify(bs), 5); } catch (e) {}
+  return bs;
 }
 function strip_(r) { var o = {}; for (var k in r) if (k !== "row" && k !== "device") o[k] = r[k]; return o; }
 function okLesson_(l) { return /^[A-Za-z0-9_-]{1,20}$/.test(l); }
@@ -77,9 +102,10 @@ function doGet(e) {
     if (p.action === "board") {
       // 학생 화면: 조별로 나눈 개인 질문 (숨긴 질문 제외, 기기 정보는 보내지 않음)
       var dev = String(p.device || "");
-      var bs = rows_().filter(function (r) { return r.lesson === p.lesson && r.status === "active"; })
-        .sort(function (a, b) { return a.group - b.group || (a.time < b.time ? -1 : 1); })
-        .map(function (r) { return { id: r.id, group: r.group, text: r.text, pick: r.pick, time: r.time, mine: !!dev && r.device === dev }; });
+      if (!okLesson_(String(p.lesson || ""))) return out_({ ok: false, error: "차시 이름이 올바르지 않습니다." });
+      var bs = boardRows_(String(p.lesson)).map(function (r) {
+        return { id: r.id, group: r.group, text: r.text, pick: r.pick, time: r.time, mine: !!dev && r.device === dev };
+      });
       return out_({ ok: true, rows: bs });
     }
     if (!isTeacher_(p.key)) return out_({ ok: false, error: "암호가 맞지 않습니다." });
@@ -97,7 +123,22 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     var b = JSON.parse(e.postData.contents);
-    lock.waitLock(15000);
+
+    if (b.action === "submitOne") {
+      // 학생 한 명이 질문 하나를 낸다 — 잠금 없이 한 줄 추가(appendRow는 동시에 써도 줄이 겹치지 않음)
+      var l1 = String(b.lesson || ""), g1 = Number(b.group), dev = String(b.device || "").slice(0, 40);
+      if (!okLesson_(l1)) return out_({ ok: false, error: "차시 이름이 올바르지 않습니다." });
+      if (!okGroup_(g1)) return out_({ ok: false, error: "조 번호가 올바르지 않습니다." });
+      if (!/^[A-Za-z0-9_-]{6,40}$/.test(dev)) return out_({ ok: false, error: "기기 정보가 올바르지 않습니다." });
+      var q1 = String(b.text || "").trim().slice(0, MAX_LEN);
+      if (!q1) return out_({ ok: false, error: "질문이 비어 있습니다." });
+      var id1 = Utilities.getUuid().slice(0, 8);
+      sheet_().appendRow([id1, new Date(), l1, String(b.cls || "").slice(0, 30), g1, 1, safe_(q1), "active", "", false, "", dev, false]);
+      bust_(l1);
+      return out_({ ok: true, id: id1 });
+    }
+
+    lock.waitLock(30000);
     var sh = sheet_();
 
     if (b.action === "submit") {
@@ -115,23 +156,8 @@ function doPost(e) {
         return [Utilities.getUuid().slice(0, 8), now, lesson, cls, group, i + 1, safe_(q), "active", "", false, "", "", false];
       });
       sh.getRange(sh.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add);
+      SpreadsheetApp.flush(); bust_(lesson);
       return out_({ ok: true, rows: qs.map(function (q, i) { return { text: q, order: i + 1 }; }) });
-    }
-
-    if (b.action === "submitOne") {
-      // 학생 한 명이 질문 하나를 낸다. 같은 기기가 다시 내면 이전 질문은 '바뀜' 처리
-      var l1 = String(b.lesson || ""), g1 = Number(b.group), dev = String(b.device || "").slice(0, 40);
-      if (!okLesson_(l1)) return out_({ ok: false, error: "차시 이름이 올바르지 않습니다." });
-      if (!okGroup_(g1)) return out_({ ok: false, error: "조 번호가 올바르지 않습니다." });
-      if (!/^[A-Za-z0-9_-]{6,40}$/.test(dev)) return out_({ ok: false, error: "기기 정보가 올바르지 않습니다." });
-      var q1 = String(b.text || "").trim().slice(0, MAX_LEN);
-      if (!q1) return out_({ ok: false, error: "질문이 비어 있습니다." });
-      rows_().forEach(function (r) {
-        if (r.lesson === l1 && r.device === dev && r.status === "active") sh.getRange(r.row, COL.status).setValue("replaced");
-      });
-      var id1 = Utilities.getUuid().slice(0, 8);
-      sh.getRange(sh.getLastRow() + 1, 1, 1, HEAD.length).setValues([[id1, new Date(), l1, String(b.cls || "").slice(0, 30), g1, 1, safe_(q1), "active", "", false, "", dev, false]]);
-      return out_({ ok: true, id: id1 });
     }
 
     if (b.action === "pick") {
@@ -144,20 +170,23 @@ function doPost(e) {
         var v = r.id === id2;
         if (v !== r.pick) sh.getRange(r.row, COL.pick).setValue(v);
       });
+      SpreadsheetApp.flush(); bust_(l2);
       return out_({ ok: true });
     }
 
     if (!isTeacher_(b.key)) return out_({ ok: false, error: "암호가 맞지 않습니다." });
 
     if (b.action === "update") {
-      var map = {}; rows_().forEach(function (r) { map[r.id] = r.row; });
+      var map = {}, les = {}; rows_().forEach(function (r) { map[r.id] = r; });
       (b.items || []).forEach(function (it) {
-        var row = map[String(it.id)]; if (!row) return;
+        var rr = map[String(it.id)]; if (!rr) return;
+        var row = rr.row; les[rr.lesson] = true;
         if ("tag" in it) sh.getRange(row, COL.tag).setValue(safe_(String(it.tag).slice(0, 40)));
         if ("star" in it) sh.getRange(row, COL.star).setValue(!!it.star);
         if ("cluster" in it) sh.getRange(row, COL.cluster).setValue(safe_(String(it.cluster).slice(0, 10)));
         if ("status" in it && ["active", "hidden"].indexOf(it.status) >= 0) sh.getRange(row, COL.status).setValue(it.status);
       });
+      SpreadsheetApp.flush(); Object.keys(les).forEach(bust_);
       return out_({ ok: true });
     }
     if (b.action === "tags") {

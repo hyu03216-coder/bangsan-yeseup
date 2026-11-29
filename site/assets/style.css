@@ -335,3 +335,14 @@ details.ex summary{font-weight:700;color:#7a6213}
 .bk.pick.shown .opt.on{border-color:var(--orange);background:#fff3ec;color:#b4521f}
 .bk.pick.teacher .opt.on{border-color:var(--t-red);color:var(--t-red);background:#fff}
 .bk.pick .opt:disabled{cursor:default;opacity:1}
+
+/* choice: 하나 고르기(누르면 바로 확인) — 2026-11-29 A11 */
+.bk.choice .opt{min-width:3.2rem;height:auto;min-height:2.4rem;padding:.2rem .75rem}
+.bk.choice .opt.x{border-color:#f1c4c0;background:#fdf1f0;color:#c0392b;text-decoration:line-through;opacity:.75}
+.bk.choice .opt.shake{animation:wig .45s ease-in-out}
+.bk.choice .fb:empty{display:none}
+.bk.pick.choice{display:inline-flex;vertical-align:middle;margin:3px 4px;gap:6px}
+.bk.choice .opts{gap:5px}
+.formula .bk.choice{margin:3px 2px}
+/* 단계 단추가 많을 때(15개 안팎) 세로 태블릿에서도 한 줄에 들어가게 */
+@media (max-width:900px) and (min-width:641px){.steps{gap:4px}.steps button{min-width:1.85rem;height:1.85rem;padding:0 .4rem;font-size:.72rem}.steps .sec{margin-left:3px}}
