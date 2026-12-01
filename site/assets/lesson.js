@@ -9,7 +9,7 @@
 (function () {
   var L = window.LESSON, C = window.YESEUP_CONFIG || {};
   var TEACHER = location.hash === "#teacher";
-  var SKEY = "yeseup_" + L.id;
+  var SKEY = "yeseup_" + (L.store || L.id);  /* store: 같은 번호로 차시를 새로 바꿨을 때 기기 기록을 따로 쓰기 */
   var MAXQ = C.MAX_QUESTIONS || 3;
   var FRAMES = [
     { k: "why", label: "왜 ___일까?", text: "왜 ___일까?" },
@@ -47,7 +47,7 @@
   function blanks(t) { return t.replace(/\[\[(\w+)\]\]/g, function (_, k) { return '<span class="bk" data-b="' + k + '"></span>'; }); }
 
   /* ── 줄(단계) ── */
-  function kindOf(it) { return it.g != null ? "g" : it.f != null ? "f" : it.ex != null ? "ex" : it.note != null ? "note" : "p"; }
+  function kindOf(it) { return it.g != null ? "g" : it.ask != null ? "ask" : it.f != null ? "f" : it.ex != null ? "ex" : it.note != null ? "note" : "p"; }
   function textOf(it) { return kindOf(it) === "g" ? "" : it[kindOf(it)]; }
   function seqOf(i) { return L.cards[i].seq || []; }
   function total(i) { return seqOf(i).length; }
@@ -60,6 +60,7 @@
   /* ── 장(슬라이드) 목록 ── */
   /* 카드 구역: part "pre"(예습, 기본) · "class"(수업) · "challenge"(더 도전) */
   var PARTS = { pre: "예습", "class": "수업", challenge: "더 도전" };
+  if (L.parts) for (var pk in L.parts) PARTS[pk] = L.parts[pk];
   function partOf(c) { return c.part === "class" || c.part === "challenge" ? c.part : "pre"; }
   var SL = [{ id: "intro", chip: "시작", name: "시작하기" }];
   function pushPart(p) {
@@ -70,7 +71,7 @@
     });
   }
   pushPart("pre"); pushPart("class");
-  if (!TEACHER) { SL.push({ id: "send", chip: "질문", name: "내 질문 내기" }); SL.push({ id: "board", chip: "조 보기", name: "조별 질문 보기" }); }
+  if (!TEACHER) { SL.push({ id: "send", chip: "질문", name: "내 질문 내기" }); SL.push({ id: "board", chip: "조 보기", name: L.boardOptional ? "조별 질문 보기 (선택)" : "조별 질문 보기" }); }
   pushPart("challenge");
   if (TEACHER) SL.push({ id: "expect", chip: "예상", name: "예상 학생 질문" });
   function idx(id) { for (var i = 0; i < SL.length; i++) if (SL[i].id === id) return i; return 0; }
@@ -79,7 +80,7 @@
   function stepHTML(i, k) {
     var it = seqOf(i)[k], kd = kindOf(it);
     if (kd === "g") return '<div class="st gline" data-s="' + k + '"><div class="ifig">' + it.g + "</div>" + (it.cap ? '<div class="cap">' + it.cap + "</div>" : "") + "</div>";
-    return '<p class="st' + (kd === "note" ? " note" : "") + '" data-s="' + k + '">' + blanks(glue(textOf(it))) +
+    return '<p class="st' + (kd === "note" ? " note" : kd === "ask" ? " ask" : "") + '" data-s="' + k + '">' + (kd === "ask" ? '<span class="asktag">' + esc(it.label || "생각해 보기") + "</span>" : "") + blanks(glue(textOf(it))) +
       (it.q && !TEACHER ? '<button type="button" class="lq" data-k="' + i + "-" + k + '" aria-label="이 줄이 헷갈려요" title="이 줄이 헷갈려요">?</button>' : "") + "</p>";
   }
   var h = [];
@@ -99,11 +100,13 @@
     h.push('<section class="slide' + (s.card != null ? " cslide" : "") + '" data-id="' + s.id + '"><div class="inner">');
     if (s.id === "intro") {
       var hasClass = L.cards.some(function (c) { return partOf(c) === "class"; });
-      h.push('<div class="intro"><div class="meta">' + esc(C.COURSE || "") + " · " + esc(L.unit || "") + " · 예습 약 " + (L.minutes || 7) + "분" + (hasClass ? " · 수업 · 질문" : "") + "</div>");
+      h.push('<div class="intro"><div class="meta">' + esc(C.COURSE || "") + " · " + esc(L.unit || "") + " · " + (L.introMeta ? esc(L.introMeta) : "예습 약 " + (L.minutes || 7) + "분" + (hasClass ? " · 수업 · 질문" : "")) + "</div>");
       h.push("<h2>" + esc(L.id) + ". " + esc(L.title) + "</h2>");
       if (TEACHER) h.push('<p class="lead">교사용 미리보기입니다. 모든 줄과 빈칸 정답(빨강)이 펼쳐져 있고, 카드마다 지도 메모, 마지막 장에 예상 학생 질문이 있습니다.</p>');
       else {
-        if (hasClass) {
+        if (L.intro) {
+          h.push('<ol class="howto">' + L.intro.map(function (x) { return "<li><b>" + x[0] + "</b><span>" + x[1] + "</span></li>"; }).join("") + "</ol>");
+        } else if (hasClass) {
           h.push('<ol class="howto"><li><b>예습 (집에서)</b><span>「다음 줄」로 한 줄씩 읽고,<br>빈칸을 확인해 봐.</span></li>');
           var typed = L.cards.some(function (c) { return Object.keys(c.blanks || {}).some(function (k) { return c.blanks[k].type === "num"; }); });
         h.push("<li><b>수업 (수업 시간)</b><span>공책에 풀고,<br>" + (typed ? "답을 넣어" : "답을 골라") + " 바로 확인해.</span></li>");
@@ -137,6 +140,7 @@
       if (TEACHER && c.teacherNote) h.push('<div class="tnote side">지도 메모 · ' + c.teacherNote + "</div>");
       h.push("</div></section>");
     } else if (s.id === "expect") {
+      if (L.teacher && L.teacher.plan) h.push('<section class="expect plan"><h2>50분 흐름 (교사용 설계 기준)</h2><ol>' + L.teacher.plan.map(function (x) { return "<li><b>" + x[0] + "</b> " + x[1] + "</li>"; }).join("") + "</ol></section>");
       h.push('<section class="expect"><h2>예상 학생 질문</h2><ol>');
       (L.teacher && L.teacher.expected || []).forEach(function (e) {
         var f = FRAMES.filter(function (x) { return x.k === e.frame; })[0];
@@ -144,7 +148,7 @@
       });
       h.push('</ol><p class="lead" style="margin:10px 0 0">학생들이 낸 질문(조 대표 포함)은 <a href="../teacher.html">교사 화면</a>에서 모아 봅니다.</p></section>');
     } else if (s.id === "send") {
-      h.push('<section class="send" id="send"><h2>내 질문 내기</h2><p class="lead">우리 조를 고르고, 헷갈린 곳을 <b>내 질문 하나</b>로 써서 내자.</p><div class="two">');
+      h.push('<section class="send" id="send"><h2>내 질문 내기</h2><p class="lead">' + (L.sendLead || "우리 조를 고르고, 헷갈린 곳을 <b>내 질문 하나</b>로 써서 내자.") + '</p><div class="two">');
       h.push('<div><div class="step navy">1. 우리 조</div><div class="groups" id="groups">');
       for (var g = 1; g <= (C.GROUPS || 9); g++) h.push('<button data-g="' + g + '">' + g + "조</button>");
       h.push('</div><div class="step">2. 헷갈린 곳 고르기 <span class="sub">(카드 줄 끝 「?」)</span></div><div class="chips" id="cchips"></div>');
@@ -155,7 +159,7 @@
       if (L.example) h.push('<details class="ex"><summary>좋은 질문 예시 보기</summary>' + L.example + "</details>");
       h.push((window.Api && Api.demo ? '<div class="demo">체험 모드: 아직 선생님 시트와 연결되지 않아 이 기기에만 저장돼.</div>' : "") + "</div></div></section>");
     } else if (s.id === "board") {
-      h.push('<section class="board" id="boardSec"><div class="bhead"><div><h2>조별 질문 보기</h2><p class="lead" id="bguide"></p></div>');
+      h.push('<section class="board" id="boardSec"><div class="bhead"><div><h2>조별 질문 보기' + (L.boardOptional ? ' <span class="optag">선택</span>' : "") + '</h2><p class="lead" id="bguide"></p></div>');
       h.push('<button class="btn sec" id="bref">새로고침</button></div><div class="bgrid" id="bgrid"></div>');
       h.push("</section>");
     }
