@@ -3,5 +3,6 @@
   {"id": "A10", "title": "", "unit": "적분", "minutes": 10, "file": "lessons/A10.html"},
   {"id": "A11", "title": "", "unit": "적분", "minutes": 10, "file": "lessons/A11.html"},
   {"id": "A12", "title": "", "unit": "적분", "minutes": 10, "file": "lessons/A12.html"},
-  {"id": "A9~12", "title": "", "unit": "적분", "minutes": 40, "file": "lessons/A9-12.html"}
+  {"id": "A9~12", "title": "", "unit": "적분", "minutes": 40, "file": "lessons/A9-12.html"},
+  {"id": "A13 문제", "title": "", "unit": "적분", "minutes": 30, "file": "lessons/A13-B.html"}
 ]
