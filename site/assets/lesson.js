@@ -51,7 +51,7 @@
   function textOf(it) { return kindOf(it) === "g" ? "" : it[kindOf(it)]; }
   function seqOf(i) { return L.cards[i].seq || []; }
   function total(i) { return seqOf(i).length; }
-  function rev(i) { return TEACHER ? total(i) : Math.min(total(i), Math.max(1, st.rev[i] || 1)); }
+  function rev(i) { return TEACHER || L.free ? total(i) : Math.min(total(i), Math.max(1, st.rev[i] || 1)); }
   function blanksIn(it) { return (textOf(it).match(/\[\[(\w+)\]\]/g) || []).map(function (m) { return m.slice(2, -2); }); }
   function resolved(k) { var b = st.blanks[k]; return !!b && (b.s === "ok" || b.s === "shown" || b.s === "seen"); }
   function stepOk(i, k) { var it = seqOf(i)[k]; return !it || blanksIn(it).every(resolved); }
@@ -119,7 +119,7 @@
       }
       h.push('<button class="btn pri big" data-go="1">시작하기 →</button>');
       if (!TEACHER) h.push('<div><button type="button" class="reset all" id="resetAll">↺ 이 차시 처음부터 다시</button></div>');
-      h.push('<p class="tip">「다음 줄」 단추, 카드 빈 곳 누르기, 키보드 →, 손가락으로 밀기 모두 돼.</p></div>');
+      h.push('<p class="tip">' + (L.free ? "위쪽 번호를 누르거나 「다음」·「이전」, 키보드 ← →, 손가락으로 밀어서 아무 카드로나 바로 갈 수 있어." : "「다음 줄」 단추, 카드 빈 곳 누르기, 키보드 →, 손가락으로 밀기 모두 돼.") + '</p></div>');
     } else if (s.card != null) {
       var c = L.cards[s.card], i = s.card, seq = seqOf(i);
       h.push('<section class="card part-' + s.part + (c.figure ? " has-fig" : "") + '" data-i="' + i + '"><div class="card-head"><span class="pill' + (c.today ? " today" : "") + (s.part !== "pre" ? " p-" + s.part : "") + '">' + esc(c.tag || (PARTS[s.part] + " " + s.num)) + "</span>");
@@ -170,7 +170,7 @@
 
   var app = $("#app");
   app.innerHTML = h.join("");
-  document.body.classList.add("slides");
+  document.body.classList.add("slides"); if (L.free) document.body.classList.add("free");
   document.body.insertAdjacentHTML("beforeend", '<div class="toast" id="toast"></div>');
   math(app);
 
@@ -187,8 +187,8 @@
     $$(".st", card).forEach(function (el) {
       var k = +el.dataset.s, shown = k < r;
       el.classList.toggle("hide", !shown);
-      el.classList.toggle("cur", !TEACHER && k === r - 1 && !(r === n && stepOk(i, k)));
-      el.classList.toggle("past", !TEACHER && k < r - 1);
+      el.classList.toggle("cur", !TEACHER && !L.free && k === r - 1 && !(r === n && stepOk(i, k)));
+      el.classList.toggle("past", !TEACHER && !L.free && k < r - 1);
       if (fresh && k === r - 1) { el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
       if (shown) lvl = Math.max(lvl, seqOf(i)[k].fig || 0);
     });
@@ -220,7 +220,7 @@
   }
   function advance() {
     var s = SL[cur];
-    if (s.card == null || TEACHER) { go(cur + 1); return; }
+    if (s.card == null || TEACHER || L.free) { go(cur + 1); return; }  /* free: 답을 안 골라도 다음 카드로 */
     var i = s.card, r = rev(i);
     if (!stepOk(i, r - 1)) { nudge(i); return; }
     if (r < total(i)) { st.rev[i] = r + 1; save(); paintCard(i, true); paintNav(); paintSteps(); scrollToCur(i); return; }
@@ -228,7 +228,7 @@
   }
   function retreat() {
     var s = SL[cur];
-    if (s.card == null || TEACHER || rev(s.card) <= 1) { go(cur - 1); return; }
+    if (s.card == null || TEACHER || L.free || rev(s.card) <= 1) { go(cur - 1); return; }
     var i = s.card; st.rev[i] = rev(i) - 1; save(); paintCard(i); paintNav(); paintSteps(); scrollToCur(i);
   }
 
@@ -245,7 +245,7 @@
   }
   function paintNav() {
     var s = SL[cur], nx = $("#next"), pv = $("#prev");
-    var lineBack = s.card != null && !TEACHER && rev(s.card) > 1;
+    var lineBack = s.card != null && !TEACHER && !L.free && rev(s.card) > 1;
     pv.style.visibility = cur > 0 ? "visible" : "hidden";
     pv.classList.toggle("line", lineBack);
     pv.innerHTML = lineBack ? "◂ 이전 줄" : "← 이전";
@@ -257,7 +257,7 @@
       w += " · 줄 " + rev(s.card) + "/" + total(s.card);
     } else if (cur < SL.length - 1) {
       nx.style.visibility = "visible"; nx.classList.remove("line");
-      nx.classList.toggle("wait", s.card != null && !TEACHER && !stepOk(s.card, rev(s.card) - 1));
+      nx.classList.toggle("wait", s.card != null && !TEACHER && !L.free && !stepOk(s.card, rev(s.card) - 1));
       nx.innerHTML = '<span class="nlab">' + SL[cur + 1].name + "</span> →"; math(nx);
     } else nx.style.visibility = "hidden";
     $("#where").textContent = w;
@@ -283,7 +283,7 @@
   // 카드 빈 곳을 눌러도 다음 줄
   $$(".card").forEach(function (card) {
     card.addEventListener("click", function (e) {
-      if (TEACHER || e.target.closest("button,input,a,textarea,details,.bk,.lq")) return;
+      if (TEACHER || L.free || e.target.closest("button,input,a,textarea,details,.bk,.lq")) return;
       if (SL[cur].card === +card.dataset.i) advance();
     });
   });

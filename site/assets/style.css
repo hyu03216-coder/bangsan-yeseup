@@ -353,3 +353,10 @@ details.ex summary{font-weight:700;color:#7a6213}
 .asktag{display:inline-block;background:var(--orange);color:#fff;font-size:.72em;font-weight:700;border-radius:6px;padding:1px 7px;margin-right:7px;vertical-align:.12em;white-space:nowrap}
 .optag{display:inline-block;background:#eef1f5;color:#5d6675;font-size:.6em;border-radius:6px;padding:2px 8px;vertical-align:.2em}
 .expect.plan{margin-bottom:14px}
+/* free: 답을 안 골라도 자유롭게 넘기는 문제 풀이 차시 */
+.free .lq{opacity:.8}
+.free .bk.choice .opt{min-height:2.1rem;padding:.1rem .7rem}
+.free .card .st{margin-top:.15rem;margin-bottom:.15rem}
+.free .al{display:inline-block;margin-left:1.6rem}
+.free .pno{color:var(--navy);margin-right:.2rem}
+@media (max-width:900px) and (min-width:641px){.free .steps{gap:3px}.free .steps button{min-width:1.65rem;height:1.7rem;padding:0 .3rem;font-size:.68rem}}
